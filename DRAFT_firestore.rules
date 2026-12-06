@@ -1,0 +1,116 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net: default-deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isValidUserPrivateProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'storeName', 'authProvider', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'storeName', 'authProvider', 'createdAt', 'updatedAt'])
+        && data.uid is string
+        && data.uid.size() >= 6
+        && data.uid.size() <= 128
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.email is string
+        && data.email.size() >= 3
+        && data.email.size() <= 160
+        && data.storeName is string
+        && data.storeName.size() <= 120
+        && data.authProvider is string
+        && data.authProvider in ['google', 'email']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDiagnosticSummary(data, userId) {
+      return data.keys().hasAll(['ownerId', 'sessionId', 'storeName', 'sector', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'sessionId', 'storeName', 'sector', 'maturityScore', 'createdAt', 'updatedAt'])
+        && data.ownerId is string
+        && data.ownerId.size() >= 6
+        && data.ownerId.size() <= 128
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.sessionId is string
+        && data.sessionId.size() >= 4
+        && data.sessionId.size() <= 128
+        && data.sessionId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.storeName is string
+        && data.storeName.size() >= 1
+        && data.storeName.size() <= 120
+        && data.sector is string
+        && data.sector.size() >= 1
+        && data.sector.size() <= 64
+        && (!('maturityScore' in data) || (data.maturityScore is number && data.maturityScore >= 0 && data.maturityScore <= 100))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /users/{userId}/private/{docId} {
+      allow get: if isValidId(userId) && docId == 'info' && isOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId)
+        && docId == 'info'
+        && isOwner(userId)
+        && isValidUserPrivateProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && docId == 'info'
+        && isOwner(userId)
+        && isValidUserPrivateProfile(incoming(), userId)
+        && incoming().diff(existing()).affectedKeys().hasOnly(['storeName', 'authProvider', 'email', 'updatedAt'])
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(userId) && docId == 'info' && isOwner(userId);
+    }
+
+    match /users/{userId}/diagnostics/{diagnosticId} {
+      allow get: if isValidId(userId) && isValidId(diagnosticId) && isOwner(userId);
+      allow list: if isValidId(userId) && isOwner(userId) && resource.data.ownerId == request.auth.uid;
+      allow create: if isValidId(userId)
+        && isValidId(diagnosticId)
+        && isOwner(userId)
+        && isValidDiagnosticSummary(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isValidId(diagnosticId)
+        && isOwner(userId)
+        && isValidDiagnosticSummary(incoming(), userId)
+        && incoming().diff(existing()).affectedKeys().hasOnly(['storeName', 'sector', 'maturityScore', 'updatedAt'])
+        && incoming().ownerId == existing().ownerId
+        && incoming().sessionId == existing().sessionId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(userId) && isValidId(diagnosticId) && isOwner(userId);
+    }
+  }
+}

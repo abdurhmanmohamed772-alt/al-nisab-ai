@@ -1,0 +1,6 @@
+{
+  "name": "Al-Nisab AI",
+  "description": "منصة Al-Nisab AI (نِصاب) للتحليل المالي والتشغيلي وتشخيص أخطاء التسعير للمتاجر الإلكترونية.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
